@@ -27,6 +27,7 @@ mod util;
 pub use offline::FadeShape;
 pub use osc::Waveform;
 pub use plugins::eq::{eq1_response, eq7_response};
+pub use plugins::sampler::{Zone, Zones};
 
 use std::sync::Arc;
 
@@ -241,6 +242,14 @@ pub trait Plugin: Send {
     /// The previous sample is dropped here, so hosts keep their own reference to it (the
     /// session's source pool does) to keep deallocation off the audio thread.
     fn set_sample(&mut self, _sample: Option<Arc<dyn SampleSource>>) -> bool {
+        false
+    }
+    /// Sample-playing instruments: the key and velocity zones of the sample handed over with
+    /// [`Plugin::set_sample`] (a multi-sampled instrument), `None` to play the whole sample on
+    /// every key. `false` when the plugin does not play zones. Sounding voices stop. The previous
+    /// map is dropped here, so hosts keep their own reference to keep deallocation off the audio
+    /// thread.
+    fn set_zones(&mut self, _zones: Option<Arc<plugins::sampler::Zones>>) -> bool {
         false
     }
     /// The plugin's complete internal state as an opaque blob (third-party plugins), as its

@@ -378,6 +378,8 @@ impl MixEngine {
                 cx.retire(old);
                 strip.instrument = want.and_then(|i| cx.make(t.id, INSTRUMENT_SLOT, i, ich));
                 strip.sample = None;
+                strip.zones_state = None;
+                strip.zones = None;
             }
             sync_sample(strip, want, s);
         }

@@ -54,6 +54,11 @@ pub(crate) struct Strip {
     pub(crate) instrument: Option<PluginSlot>,
     /// The pool audio handed to the instrument with `set_sample` (sample-playing instruments).
     pub(crate) sample: Option<Arc<SourceAudio>>,
+    /// The stored zone map (the instrument insert's state) last handed to the instrument with
+    /// `set_zones`, and the parsed map. Like a new sample, a new map is parsed and allocated only
+    /// when the session's map changes, never in steady state.
+    pub(crate) zones_state: Option<String>,
+    pub(crate) zones: Option<Arc<soundcraft_dsp::Zones>>,
     /// MIDI notes currently sounding on the instrument (pitch), for note-offs at stops/seek.
     pub(crate) held: Vec<u8>,
     /// Notes held by live MIDI input.
@@ -164,6 +169,8 @@ impl Strip {
             plugins: Vec::new(),
             instrument: None,
             sample: None,
+            zones_state: None,
+            zones: None,
             held: Vec::new(),
             live: LiveNotes::default(),
             chase: true,

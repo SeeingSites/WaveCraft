@@ -135,6 +135,13 @@ fn reads_outside_the_read_root_are_refused_and_nothing_reaches_the_result() {
         refused(&mut srv, command, params, "outside the read root");
     }
     refused(&mut srv, "mix.sampler_load", json!({"track": "Pads", "path": s(f.outside.join("secret.wav"))}), "outside the read root");
+    // A multi-sampled instrument is refused when the .sfz lies outside, and when a recording it
+    // names does, even through a relative path from inside the root.
+    std::fs::write(f.outside.join("secret.sfz"), "<region> sample=secret.wav\n").unwrap();
+    std::fs::write(f.read.join("escape.sfz"), "<region> sample=../outside/secret.wav\n").unwrap();
+    std::fs::write(f.read.join("tone.sfz"), "<region> sample=tone.wav key=60\n").unwrap();
+    refused(&mut srv, "mix.sampler_load_sfz", json!({"track": "Pads", "path": s(f.outside.join("secret.sfz"))}), "outside the read root");
+    refused(&mut srv, "mix.sampler_load_sfz", json!({"track": "Pads", "path": s(f.read.join("escape.sfz"))}), "outside the read root");
     // The open session is exactly as it was: nothing was imported or opened.
     assert_eq!(inspect(&mut srv), before);
     // The same commands work on files inside the root.
@@ -144,6 +151,7 @@ fn reads_outside_the_read_root_are_refused_and_nothing_reaches_the_result() {
     ok(&mut srv, "file.import_session_data", json!({"path": s(f.read.join("song.scraft")), "tracks": ["Kick"]}));
     ok(&mut srv, "track.load_preset", json!({"path": s(f.read.join("bass.json")), "tracks": ["Bass"]}));
     ok(&mut srv, "mix.sampler_load", json!({"track": "Pads", "path": s(f.read.join("tone.wav"))}));
+    ok(&mut srv, "mix.sampler_load_sfz", json!({"track": "Pads", "path": s(f.read.join("tone.sfz"))}));
     // A missing movie inside the root is an ordinary error, not a refusal.
     let (failed, text) = run(&mut srv, "file.import_video", json!({"path": s(f.read.join("movie.mp4"))}));
     assert!(failed && !text.contains("read root"), "{text}");

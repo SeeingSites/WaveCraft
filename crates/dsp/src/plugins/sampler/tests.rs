@@ -411,3 +411,93 @@ fn hostile_samples_and_params_never_panic() {
         }
     }
 }
+
+/// Two recordings joined into one sample: a 400 Hz tone recorded at key 60, then (after a short
+/// gap) a 600 Hz tone recorded at key 72, each in its own zone of the keyboard.
+fn two_zone_sampler() -> (Sampler, Zones) {
+    let n = 48_000;
+    let mut data = sine(400.0, SR, n);
+    data.extend(std::iter::repeat_n(0.0, 8));
+    data.extend(sine(600.0, SR, n));
+    let mut s = sampler(mono(SR, data));
+    let zone = |start: u64, root: f32, lo: u8, hi: u8| Zone {
+        start,
+        end: start + n as u64,
+        root,
+        key_low: lo,
+        key_high: hi,
+        vel_low: 1,
+        vel_high: 127,
+        gain_db: 0.0,
+        tune_cents: 0.0,
+        loop_frames: None,
+        one_shot: false,
+    };
+    let zones = Zones { zones: vec![zone(0, 60.0, 0, 65), zone(n as u64 + 8, 72.0, 66, 127)] };
+    assert!(s.set_zones(Some(Arc::new(zones.clone()))));
+    (s, zones)
+}
+
+#[test]
+fn each_key_plays_the_zone_that_covers_it_from_that_zones_root() {
+    let (mut s, _) = two_zone_sampler();
+    s.note_on(0, 60, 127);
+    let low = run(&mut s, 12_000);
+    assert!((freq(&low[0][480..], SR) - 400.0).abs() < 2.0, "key 60 is the first recording: {}", freq(&low[0][480..], SR));
+    s.reset();
+    s.note_on(0, 72, 127);
+    let high = run(&mut s, 12_000);
+    assert!((freq(&high[0][480..], SR) - 600.0).abs() < 3.0, "key 72 is the second: {}", freq(&high[0][480..], SR));
+    s.reset();
+    // Key 65 is the top of the first zone: 400 Hz five semitones up, not the second recording.
+    s.note_on(0, 65, 127);
+    let top = run(&mut s, 12_000);
+    let want = 400.0 * 2f32.powf(5.0 / 12.0);
+    assert!((freq(&top[0][480..], SR) - want).abs() < 3.0, "transposed within its zone: {}", freq(&top[0][480..], SR));
+}
+
+#[test]
+fn a_zone_ends_where_its_recording_ends() {
+    let (mut s, _) = two_zone_sampler();
+    s.set_param("play_mode", 1.0);
+    s.note_on(0, 60, 127);
+    let out = run(&mut s, 96_000);
+    assert!(peak(&out[0][1000..40_000]) > 0.1, "the first recording plays");
+    assert!(peak(&out[0][48_100..]) < 1e-6, "and stops at its end instead of running into the next one");
+}
+
+#[test]
+fn velocity_layers_and_overlapping_zones() {
+    let (mut s, mut zones) = two_zone_sampler();
+    // Make the two recordings velocity layers of the whole keyboard: soft plays the first.
+    zones.zones[0].key_high = 127;
+    zones.zones[0].vel_high = 63;
+    zones.zones[1].key_low = 0;
+    zones.zones[1].vel_low = 64;
+    s.set_zones(Some(Arc::new(zones.clone())));
+    s.note_on(0, 60, 40);
+    let soft = run(&mut s, 12_000);
+    assert!((freq(&soft[0][480..], SR) - 400.0).abs() < 2.0, "a soft note plays the soft layer");
+    s.reset();
+    s.note_on(0, 72, 120);
+    let hard = run(&mut s, 12_000);
+    assert!((freq(&hard[0][480..], SR) - 600.0).abs() < 3.0, "a hard note plays the hard layer");
+    // Overlapping zones sound together (layered instruments).
+    zones.zones[0].vel_high = 127;
+    zones.zones[1].vel_low = 1;
+    s.set_zones(Some(Arc::new(zones)));
+    s.set_param("velocity", 0.0);
+    s.note_on(0, 60, 100);
+    let both = run(&mut s, 12_000);
+    assert!(peak(&both[0][480..]) > 0.6, "two layers add up: {}", peak(&both[0][480..]));
+}
+
+#[test]
+fn clearing_the_zones_plays_the_whole_sample_again() {
+    let (mut s, _) = two_zone_sampler();
+    s.set_param("play_mode", 1.0);
+    assert!(s.set_zones(None));
+    s.note_on(0, 60, 127);
+    let out = run(&mut s, 96_000);
+    assert!(peak(&out[0][60_000..90_000]) > 0.1, "without zones the note runs through the joined sample");
+}

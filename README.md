@@ -13,6 +13,10 @@
 
 <h1 align="center">SoundCraft</h1>
 
+> **WaveCraft** is a fork of [SoundCraft](https://github.com/storytold/soundcraft) that adds
+> multi-sampled instruments ([SFZ](docs/multisample.md)) for an instrument library used by
+> [suno2daw](https://github.com/SeeingSites/suno2daw).
+
 <p align="center">
   <b>Recording, editing and mixing audio; an open-source, modern digital audio workstation (DAW), built in pure Rust.</b>
 </p>

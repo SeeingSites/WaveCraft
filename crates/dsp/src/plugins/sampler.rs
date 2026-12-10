@@ -1,10 +1,13 @@
-//! Sampler: plays one recorded sample across the keyboard, 32 voices.
+//! Sampler: plays one recorded sample across the keyboard, or a multi-sampled instrument (key
+//! and velocity [`Zones`] within one joined sample), 64 voices.
 //!
 //! Each note plays the sample pitched from its root note (an octave up plays twice as fast) with
 //! 4-point cubic interpolation, which also converts the sample's own rate to the host's. Key and
 //! velocity ranges, an amp ADSR with velocity sensitivity, a sample start point, forward or
 //! ping-pong loops, and gate or one-shot playback. The host hands the audio over with
-//! [`Plugin::set_sample`]; without one the Sampler is silent.
+//! [`Plugin::set_sample`]; without one the Sampler is silent. With [`Plugin::set_zones`] each note
+//! plays the zones that cover its key and velocity (layered when several do), each from its own
+//! root key, gain, tuning and loop; the parameters above still shape every voice.
 
 use std::sync::Arc;
 
@@ -12,6 +15,9 @@ use super::synth::{Adsr, AdsrRates, Event, EventKind, EventQueue, MAX_EVENTS, St
 use crate::params::{Params, choice, lin, log, param_plumbing, toggle};
 use crate::util::{Smoother, frames_in, ms_to_samples, sane_channels, sane_sr};
 use crate::{Category, ParamInfo, Plugin, PluginInfo, SampleSource, Unit, db_to_gain};
+
+mod zones;
+pub use zones::{MAX_ZONES, Zone, Zones};
 
 const PLAY_MODES: &[&str] = &["Gate", "One Shot"];
 const LOOP_MODES: &[&str] = &["Off", "Forward", "Ping-Pong"];
@@ -68,7 +74,7 @@ pub static SAMPLER_INFO: PluginInfo = PluginInfo {
     audiosuite: false,
 };
 
-const VOICES: usize = 32;
+const VOICES: usize = 64;
 /// Fastest playback step in sample frames per output frame (keeps hostile pitch bounded).
 const MAX_STEP: f64 = 256.0;
 
@@ -90,12 +96,28 @@ struct Voice {
     step: f64,
     forward: bool,
     looping: bool,
+    /// Played from a zone: it ends at `end` and loops over `zone_loop`, not the whole sample.
+    zoned: bool,
+    end: f64,
+    zone_loop: Option<(f64, f64)>,
     env: Adsr,
 }
 
 impl Voice {
     const fn new() -> Self {
-        Self { note: 0, held: false, gain: 0.0, pos: 0.0, step: 1.0, forward: true, looping: false, env: Adsr::new() }
+        Self {
+            note: 0,
+            held: false,
+            gain: 0.0,
+            pos: 0.0,
+            step: 1.0,
+            forward: true,
+            looping: false,
+            zoned: false,
+            end: 0.0,
+            zone_loop: None,
+            env: Adsr::new(),
+        }
     }
 
     fn active(&self) -> bool {
@@ -162,6 +184,8 @@ pub struct Sampler {
     sr: f32,
     ch: usize,
     sample: Option<Arc<dyn SampleSource>>,
+    /// Key and velocity zones within the sample (`None`: the whole sample on every key).
+    zones: Option<Arc<Zones>>,
     /// Frames in the sample (0 = nothing to play).
     len: usize,
     /// The sample's own rate.
@@ -197,6 +221,7 @@ impl Sampler {
             sr: 48_000.0,
             ch: 0,
             sample: None,
+            zones: None,
             len: 0,
             sample_sr: 48_000.0,
             voices: [Voice::new(); VOICES],
@@ -252,14 +277,52 @@ impl Sampler {
         if self.len == 0 || note < d.keys.0 || note > d.keys.1 || vel < d.vels.0 || vel > d.vels.1 {
             return;
         }
-        let semis = if d.key_track { f64::from(note) - d.root } else { 0.0 } + d.offset;
-        let step = f64::from(self.sample_sr) / f64::from(self.sr) * 2f64.powf(semis / 12.0);
-        if !step.is_finite() || step <= 0.0 {
-            return;
-        }
         if !d.one_shot {
             // Retriggering a held key releases the earlier voice instead of stacking it.
             self.stop_note(note);
+        }
+        let gain = (1.0 - d.sens) + d.sens * f32::from(vel) / 127.0;
+        let Some(zones) = self.zones.clone() else {
+            let semis = if d.key_track { f64::from(note) - d.root } else { 0.0 } + d.offset;
+            let start = d.start * self.len.saturating_sub(1) as f64;
+            let looping = self.loop_frames().is_some_and(|(_, end)| start < end);
+            let held = !d.one_shot;
+            self.start_voice(Voice { note, held, gain, pos: start, looping, end: self.len as f64, ..Voice::new() }, semis);
+            return;
+        };
+        let len = self.len as u64;
+        for z in zones.zones.iter().filter(|z| z.covers(note, vel)) {
+            let (zs, ze) = (z.start.min(len), z.end.min(len));
+            if ze <= zs {
+                continue;
+            }
+            let semis = if d.key_track { f64::from(note) - f64::from(z.root) } else { 0.0 } + d.offset + f64::from(z.tune_cents) / 100.0;
+            let pos = zs as f64 + d.start * (ze - zs).saturating_sub(1) as f64;
+            // A zone's own loop plays while the note is held unless the Loop parameter is Off
+            // and the zone has none; the parameter's Ping-Pong mode applies to zone loops too.
+            let zone_loop = z.loop_frames.map(|(a, b)| (a.min(ze) as f64, b.min(ze) as f64)).filter(|(a, b)| b - a >= 1.0 && pos < *b);
+            let held = !(d.one_shot || z.one_shot);
+            let v = Voice {
+                note,
+                held,
+                gain: gain * db_to_gain(z.gain_db),
+                pos,
+                looping: zone_loop.is_some(),
+                zoned: true,
+                end: ze as f64,
+                zone_loop,
+                ..Voice::new()
+            };
+            self.start_voice(v, semis);
+        }
+    }
+
+    /// Starts `v` pitched `semis` semitones from its recording, in a free voice or the quietest
+    /// released one.
+    fn start_voice(&mut self, mut v: Voice, semis: f64) {
+        let step = f64::from(self.sample_sr) / f64::from(self.sr) * 2f64.powf(semis / 12.0);
+        if !step.is_finite() || step <= 0.0 {
+            return;
         }
         let idx = self
             .voices
@@ -273,12 +336,11 @@ impl Sampler {
                     .map(|(i, _)| i)
             })
             .unwrap_or(0);
-        let start = d.start * self.len.saturating_sub(1) as f64;
-        let looping = self.loop_frames().is_some_and(|(_, end)| start < end);
-        let gain = (1.0 - d.sens) + d.sens * f32::from(vel) / 127.0;
-        if let Some(v) = self.voices.get_mut(idx) {
-            *v = Voice { note, held: !d.one_shot, gain, pos: start, step: step.min(MAX_STEP), forward: true, looping, env: Adsr::new() };
-            v.env.gate_on();
+        v.step = step.min(MAX_STEP);
+        v.forward = true;
+        if let Some(slot) = self.voices.get_mut(idx) {
+            *slot = v;
+            slot.env.gate_on();
         }
     }
 
@@ -310,6 +372,7 @@ impl Sampler {
         let nch = sample.num_channels();
         let len = self.len as f64;
         let mode = self.d.loop_mode;
+        let zone_mode = if mode == LoopMode::PingPong { LoopMode::PingPong } else { LoopMode::Forward };
         let region = self.loop_frames();
         for v in &mut self.voices {
             if !v.active() {
@@ -322,8 +385,13 @@ impl Sampler {
                     *x += hermite(data, v.pos) * a;
                 }
             }
-            let r = if v.looping { region } else { None };
-            advance(v, len, r, mode);
+            if v.zoned {
+                let r = if v.looping { v.zone_loop } else { None };
+                advance(v, v.end, r, zone_mode);
+            } else {
+                let r = if v.looping { region } else { None };
+                advance(v, len, r, mode);
+            }
         }
     }
 }
@@ -440,6 +508,14 @@ impl Plugin for Sampler {
 
     fn all_notes_off(&mut self) {
         self.events.push(0, EventKind::AllOff);
+    }
+
+    fn set_zones(&mut self, zones: Option<Arc<Zones>>) -> bool {
+        for v in &mut self.voices {
+            v.stop();
+        }
+        self.zones = zones.filter(|z| !z.zones.is_empty());
+        true
     }
 
     fn set_sample(&mut self, sample: Option<Arc<dyn SampleSource>>) -> bool {

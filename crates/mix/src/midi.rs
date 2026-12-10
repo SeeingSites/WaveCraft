@@ -217,12 +217,32 @@ pub(crate) fn sync_sample(strip: &mut Strip, want: Option<&soundcraft_model::Ins
         (None, None) => true,
         _ => false,
     };
-    if same {
+    if !same {
+        if let Some(inst) = strip.instrument.as_mut() {
+            let shared = audio.map(|a| Arc::new(PoolSample(Arc::clone(a))) as Arc<dyn SampleSource>);
+            inst.plugin.set_sample(shared);
+        }
+        strip.sample = audio.cloned();
+    }
+    // A new sample comes with its own zones (or none): hand them over again with it.
+    sync_zones(strip, want, !same);
+}
+
+/// Hands a Sampler instrument its key and velocity zones (stored as the insert's state, see
+/// [`soundcraft_dsp::Zones`]) when they changed. A map that does not parse plays the whole sample.
+pub(crate) fn sync_zones(strip: &mut Strip, want: Option<&soundcraft_model::Insert>, force: bool) {
+    let ins = want.filter(|i| i.plugin == "sampler");
+    let state = ins.and_then(|i| i.state.as_deref());
+    if !force && strip.zones_state.as_deref() == state {
         return;
     }
-    if let Some(inst) = strip.instrument.as_mut() {
-        let shared = audio.map(|a| Arc::new(PoolSample(Arc::clone(a))) as Arc<dyn SampleSource>);
-        inst.plugin.set_sample(shared);
+    let zones = ins.and_then(soundcraft_model::Insert::state_bytes).and_then(|b| soundcraft_dsp::Zones::parse(&b)).map(Arc::new);
+    if state.is_some() && zones.is_none() {
+        log::warn!("the sampler's zone map is damaged; it plays its whole sample");
     }
-    strip.sample = audio.cloned();
+    if let Some(inst) = strip.instrument.as_mut() {
+        inst.plugin.set_zones(zones.clone());
+    }
+    strip.zones = zones;
+    strip.zones_state = state.map(str::to_string);
 }
