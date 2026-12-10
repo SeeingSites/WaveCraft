@@ -1421,6 +1421,18 @@ pub(super) fn translate(source: &str) -> Option<&'static str> {
         "♩ = {bpm:.2}   {n}/{d}" => "♩ = {bpm:.2}   {n}/{d}",
         "⬆" => "⬆",
         "🔍 Find clips" => "🔍 搜索片段",
+        // Sampled instruments and Convert to MIDI: English until storytold/craft-i18n translates them.
+        "A multi-sampled instrument (SFZ)" => "A multi-sampled instrument (SFZ)",
+        "Built-in synth" => "Built-in synth",
+        "Melody and Bass find one note at a time; Drums finds kick, snare and closed hi-hat hits." => "Melody and Bass find one note at a time; Drums finds kick, snare and closed hi-hat hits.",
+        "Mute the audio clips" => "Mute the audio clips",
+        "Part" => "Part",
+        "Sampled instrument" => "Sampled instrument",
+        "Writes the notes of the audio clip to a new instrument track." => "Writes the notes of the audio clip to a new instrument track.",
+        "Writes the notes of {n} audio clips to new instrument tracks." => "Writes the notes of {n} audio clips to new instrument tracks.",
+        "Convert to MIDI…" => "Convert to MIDI…",
+        "Drop an SFZ file on this window" => "Drop an SFZ file on this window",
+        "Load Instrument…" => "Load Instrument…",
         _ => return None,
     })
 }

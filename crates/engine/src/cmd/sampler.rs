@@ -125,7 +125,7 @@ pub(crate) fn attach(e: &mut Engine, t: TrackId, name: &str, bytes: &[u8], path:
 /// the end of one never hears the start of the next.
 const GAP: usize = 16;
 
-fn load_sfz(e: &mut Engine, p: &Value) -> Result<Value> {
+pub(crate) fn load_sfz(e: &mut Engine, p: &Value) -> Result<Value> {
     let id = "mix.sampler_load_sfz";
     let path = str_param(p, "path").ok_or_else(|| bad(id, "`path` required"))?.to_string();
     let t = instrument_track(e, id, p)?;

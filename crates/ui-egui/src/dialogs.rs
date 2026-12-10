@@ -58,7 +58,39 @@ pub enum Dialog {
     Loop { by: LoopBy, count: u32, length: String, format: soundcraft_time::TimeFormat, start: Samples, filled: (String, Samples) },
     ScoreSetup { title: String, composer: String, bars_per_system: u32, show_track_names: bool },
     SaveChanges { then: (String, Value) },
+    // Clip › Convert to MIDI…: the audio clips it converts and the choices it runs with.
+    ConvertToMidi(ConvertToMidi),
 }
+
+/// The Convert to MIDI dialog's choices.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConvertToMidi {
+    pub clips: Vec<ClipId>,
+    /// `auto`, `melody`, `bass` or `drums`.
+    pub part: String,
+    /// 0 = off, else the grid as a fraction of a whole note.
+    pub quantize: i64,
+    /// Empty = the built-in instrument for the part; else an .sfz file.
+    pub sfz: String,
+    pub mute_source: bool,
+}
+
+impl ConvertToMidi {
+    pub fn new(clips: Vec<ClipId>) -> ConvertToMidi {
+        ConvertToMidi { clips, part: "auto".into(), quantize: 0, sfz: String::new(), mute_source: false }
+    }
+
+    pub fn params(&self) -> Value {
+        let mut p = json!({"clips": self.clips, "part": self.part, "quantize": self.quantize, "mute_source": self.mute_source});
+        if !self.sfz.trim().is_empty() {
+            p["instrument"] = json!(self.sfz.trim());
+        }
+        p
+    }
+}
+
+const CONVERT_PARTS: [(&str, &str); 4] = [("auto", "Automatic"), ("melody", "Melody"), ("bass", "Bass"), ("drums", "Drums")];
+const CONVERT_GRIDS: [(i64, &str); 5] = [(0, "Off"), (4, "1/4"), (8, "1/8"), (16, "1/16"), (32, "1/32")];
 
 /// The Clip Looping dialog's choice of how far a clip is looped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,6 +146,7 @@ impl Dialogs {
             Dialog::Loop { .. } => "clip_looping",
             Dialog::ScoreSetup { .. } => "score_setup",
             Dialog::SaveChanges { .. } => "save_changes",
+            Dialog::ConvertToMidi(_) => "convert_to_midi",
         })
     }
 
@@ -140,6 +173,7 @@ impl Dialogs {
                     | Dialog::RenameMarker { .. }
                     | Dialog::ClearClips { .. }
                     | Dialog::Unloop { .. }
+                    | Dialog::ConvertToMidi(_)
                     | Dialog::AutoRename { .. }
                     | Dialog::Spot(_)
                     | Dialog::Group { .. }
@@ -151,6 +185,17 @@ impl Dialogs {
 
     pub fn open_rename_track(&mut self, id: TrackId, name: &str) {
         self.set(Dialog::RenameTrack { id, name: name.to_string() });
+    }
+
+    /// Opens Convert to MIDI for the audio clips among `clips`; false (nothing opens) when there are none.
+    pub fn open_convert_to_midi(&mut self, e: &Engine, clips: Vec<ClipId>) -> bool {
+        let s = e.session();
+        let audio: Vec<ClipId> = clips.into_iter().filter(|c| s.find_clip(*c).is_some_and(|(_, x)| x.is_audio())).collect();
+        if audio.is_empty() {
+            return false;
+        }
+        self.set(Dialog::ConvertToMidi(ConvertToMidi::new(audio)));
+        true
     }
 
     pub fn open_rename_clip(&mut self, id: ClipId, name: &str) {
@@ -269,6 +314,7 @@ impl Dialogs {
                 Dialog::ScoreSetup { title: s.title, composer: s.composer, bars_per_system: s.bars_per_system, show_track_names: s.show_track_names }
             }
             "clip.auto_rename" => return self.open_auto_rename(e, e.session().edit.selected_clips.clone()),
+            "clip.convert_to_midi" => return self.open_convert_to_midi(e, soundcraft_engine::cmd::clip_ids_param(e, &json!({}))),
             "clip.rename" => {
                 let target = soundcraft_engine::cmd::clip_ids_param(e, &json!({})).first().and_then(|id| e.session().find_clip(*id));
                 let Some((_, clip)) = target else { return false };
@@ -367,6 +413,50 @@ fn bounce_file_row(app: &mut SoundApp, ui: &mut egui::Ui, path: &mut String, for
             }
         }
     });
+}
+
+/// Convert to MIDI's choices: the part, the grid, the instrument and whether the audio is muted.
+fn convert_to_midi_form(app: &mut SoundApp, ui: &mut egui::Ui, c: &mut ConvertToMidi) {
+    let n = c.clips.len();
+    ui.label(if n == 1 {
+        crate::localization::text("Writes the notes of the audio clip to a new instrument track.").to_string()
+    } else {
+        crate::localized_format!("Writes the notes of {n} audio clips to new instrument tracks.", n = n)
+    });
+    let part_label = CONVERT_PARTS.iter().find(|(id, _)| *id == c.part).map_or("Automatic", |(_, l)| *l);
+    egui::ComboBox::from_label(crate::localization::text("Part")).selected_text(crate::localization::text(part_label)).show_ui(ui, |ui| {
+        for (id, label) in CONVERT_PARTS {
+            ui.selectable_value(&mut c.part, id.to_string(), crate::localization::text(label));
+        }
+    });
+    ui.label(
+        egui::RichText::new(crate::localization::text("Melody and Bass find one note at a time; Drums finds kick, snare and closed hi-hat hits."))
+            .small()
+            .color(Tokens::current().text_dim),
+    );
+    let grid_label = CONVERT_GRIDS.iter().find(|(q, _)| *q == c.quantize).map_or("Off", |(_, l)| *l);
+    egui::ComboBox::from_label(crate::localization::text("Quantize")).selected_text(crate::localization::text(grid_label)).show_ui(ui, |ui| {
+        for (q, label) in CONVERT_GRIDS {
+            ui.selectable_value(&mut c.quantize, q, crate::localization::text(label));
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.label(crate::localization::text("Sampled instrument"));
+        crate::widgets::named_text_field(
+            ui.add(egui::TextEdit::singleline(&mut c.sfz).desired_width(300.0).hint_text(crate::localization::text("Built-in synth"))),
+            crate::localization::text("Sampled instrument"),
+        );
+        if let Some(pick) = &app.services.pick_open
+            && ui.button(crate::localization::text("Browse…")).on_hover_text(crate::localization::text("A multi-sampled instrument (SFZ)")).clicked()
+            && let Some(p) = pick("clip.convert_to_midi", &["sfz"])
+        {
+            match unicode(&p) {
+                Ok(p) => c.sfz = p.to_string(),
+                Err(e) => app.ui.status = crate::localization::error_text(&e.to_string()),
+            }
+        }
+    });
+    crate::widgets::checkbox(ui, &mut c.mute_source, crate::localization::text("Mute the audio clips"));
 }
 
 /// The path prompt's form; the command to run once it is confirmed.
@@ -539,6 +629,7 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
         Dialog::ScoreSetup { .. } => "Score Setup",
         Dialog::SaveChanges { then } if then.0 == "session.revert" => "Revert to Saved",
         Dialog::SaveChanges { .. } => "Unsaved Changes",
+        Dialog::ConvertToMidi(_) => "Convert to MIDI",
     }
     .to_string();
     // egui treats Enter on a focused button, checkbox, radio button or combo box as a click, so Enter presses the default
@@ -747,6 +838,12 @@ pub fn show(app: &mut SoundApp, ctx: &egui::Context) {
                             None => "track.group",
                         };
                         action = Some((cmd.into(), params));
+                    }
+                }
+                Dialog::ConvertToMidi(c) => {
+                    convert_to_midi_form(app, ui, c);
+                    if buttons(ui, "Convert", enter) {
+                        action = Some(("clip.convert_to_midi".into(), c.params()));
                     }
                 }
                 Dialog::Session { frame_rate, bit_depth } => {
@@ -1275,6 +1372,35 @@ mod tests {
         assert!(!takes_path("edit.copy"));
         assert!(d.open_for_command(&e, "file.score_setup"));
         assert!(matches!(d.open, Some(Dialog::ScoreSetup { bars_per_system: 4, .. })));
+    }
+
+    #[test]
+    fn convert_to_midi_opens_for_audio_clips_and_its_choices_reach_the_command() {
+        let mut e = soundcraft_engine::demo::demo_engine();
+        let mut d = Dialogs::default();
+        let bass = e.session().track_by_name("Bass").unwrap().id;
+        let clip = e.session().track(bass).unwrap().clips()[0].id;
+        e.execute("edit.select", &json!({"clips": [clip.0]})).unwrap();
+        crate::menus::tree()
+            .iter()
+            .flat_map(|n| &n.children)
+            .find(|n| n.path == "Clip > Convert to MIDI")
+            .expect("Clip › Convert to MIDI is in the menu bar");
+        assert!(d.open_for_command(&e, "clip.convert_to_midi"));
+        let Some(Dialog::ConvertToMidi(mut c)) = d.open.take() else { panic!("Convert to MIDI did not open its dialog") };
+        assert_eq!(c.clips, vec![clip]);
+        c.quantize = 16;
+        c.mute_source = true;
+        let before = e.session().tracks.len();
+        let r = e.execute("clip.convert_to_midi", &c.params()).unwrap();
+        assert_eq!(r["tracks"][0]["part"], "bass", "the track's name picks the part: {r}");
+        assert_eq!(e.session().tracks.len(), before + 1);
+        assert!(e.session().find_clip(clip).is_some_and(|(_, x)| x.muted));
+        // A MIDI clip is not converted, so nothing opens for it.
+        let midi = TrackId(r["tracks"][0]["track"].as_u64().unwrap());
+        let made = e.session().track(midi).unwrap().clips()[0].id;
+        assert!(!d.open_convert_to_midi(&e, vec![made]));
+        assert!(d.open.is_none());
     }
 
     #[test]

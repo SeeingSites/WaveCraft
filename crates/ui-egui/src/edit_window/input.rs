@@ -590,6 +590,11 @@ fn clip_context_menu(app: &mut SoundApp, ui: &mut Ui, clip: Option<ClipId>) {
         }
     }
     ui.separator();
+    let is_audio = app.engine.session().find_clip(c).is_some_and(|(_, x)| x.is_audio());
+    if is_audio && ui.button(crate::localization::text("Convert to MIDI…")).clicked() {
+        let clips = if in_selection { soundcraft_engine::cmd::clip_ids_param(&app.engine, &json!({})) } else { vec![c] };
+        app.dialogs.open_convert_to_midi(&app.engine, clips);
+    }
     if ui.button(crate::localization::text("Rename...")).clicked() {
         let name = app.engine.session().find_clip(c).map(|(_, x)| x.name.clone()).unwrap_or_default();
         app.dialogs.open_rename_clip(c, &name);

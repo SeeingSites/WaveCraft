@@ -14,6 +14,7 @@ mod clap;
 mod clip;
 mod clip_list;
 mod clip_more;
+mod convert_midi;
 mod edit;
 mod edit_more;
 mod event;
@@ -150,6 +151,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(health::specs());
         v.extend(audiosuite::specs());
         v.extend(audio_midi::specs());
+        v.extend(convert_midi::specs());
         v.extend(midi::specs());
         v.extend(view_more::specs());
         v.extend(track_more::specs());
