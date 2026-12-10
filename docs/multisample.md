@@ -8,6 +8,9 @@ mapped to a range of keys and velocities, as sample libraries ship them. Load on
 soundcraft-cli song.scraft mix.sampler_load_sfz '{"track": "Piano", "path": "/libs/piano/piano.sfz"}'
 ```
 
+In the app, open an instrument track's Sampler window and press **Load Instrument…**, or drop an
+`.sfz` file on the window.
+
 Params: `track` (default: the selected instrument track), `path` (the `.sfz` file) and optional
 `params` (Sampler parameters that override the instrument's own). The reply lists `zones`,
 `recordings`, `frames`, `channels`, `skipped` (regions left out, counted by reason) and `partial`
@@ -47,3 +50,10 @@ wavecraft-zones 1
 Frames are positions in the joined source; the flag `o` marks a one-shot zone. A damaged map is
 refused as a whole and the Sampler plays its single sample as before. Loading a single sample with
 `mix.sampler_load`, or clearing it, removes the map.
+
+## Releases
+
+`.github/workflows/release.yml` builds WaveCraft with the repository's packaging scripts, without
+code signing. A push to `release-test/<name>` builds every platform and checks that the CLI has
+`mix.sampler_load_sfz`. A push to `release` also publishes `v<version>`, using the same file names
+as SoundCraft's releases, so tools that install SoundCraft can install WaveCraft instead.

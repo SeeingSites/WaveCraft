@@ -140,8 +140,10 @@ impl SoundApp {
         let mut claimed = false;
         for (file, pos) in std::mem::take(&mut self.pending_drops) {
             // As before, one dropped audio file goes to the sampler under the pointer; the rest
-            // are left to the shell.
-            let claim = !claimed && sampler_window::is_audio_name(file.path());
+            // are left to the shell. An SFZ instrument names its recordings by path, so only a
+            // drop that has a path (the desktop) can load one.
+            let sfz = sampler_window::is_sfz_name(file.path()) && file.path().is_absolute();
+            let claim = !claimed && (sfz || sampler_window::is_audio_name(file.path()));
             let Some(track) = self.drop_track(pos).filter(|_| claim) else {
                 self.host_drops.push(file);
                 continue;
@@ -150,7 +152,8 @@ impl SoundApp {
             if file.path().is_absolute() {
                 match crate::dialogs::unicode(file.path()) {
                     Ok(path) => {
-                        let r = self.run("mix.sampler_load", json!({"track": track.0, "path": path}));
+                        let id = if sfz { "mix.sampler_load_sfz" } else { "mix.sampler_load" };
+                        let r = self.run(id, json!({"track": track.0, "path": path}));
                         self.sample_loaded(track, path, r);
                     }
                     Err(e) => self.ui.status = crate::localization::error_text(&e.to_string()),

@@ -111,6 +111,29 @@ fn dropping_audio_with_a_path_loads_the_sampler() {
 }
 
 #[test]
+fn dropping_an_sfz_instrument_loads_its_zones() {
+    let dir = std::env::temp_dir().join(format!("sc-sampler-sfz-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("samples")).unwrap();
+    std::fs::write(dir.join("samples/low.wav"), wav(0.25)).unwrap();
+    std::fs::write(dir.join("samples/high.wav"), wav(0.5)).unwrap();
+    let path = dir.join("Two Notes.sfz");
+    std::fs::write(&path, "<region> sample=samples/low.wav lokey=0 hikey=59 pitch_keycenter=48\n<region> sample=samples/high.wav lokey=60 hikey=127 pitch_keycenter=72\n").unwrap();
+    let (mut h, keys) = harness();
+    drop_on_window(&mut h, keys, Dropped { path: path.clone(), bytes: Vec::new() });
+    let ins = instrument(&h, keys);
+    assert_eq!(ins.plugin, "sampler");
+    assert_eq!(ins.preset, "Two Notes");
+    let zones = String::from_utf8(ins.state_bytes().unwrap()).unwrap();
+    let zone_lines: Vec<&str> = zones.lines().skip(1).filter(|l| !l.starts_with('#')).collect();
+    assert_eq!(zone_lines.len(), 2, "one line per region: {zones}");
+    assert!(zone_lines[0].split(' ').nth(2) == Some("48") && zone_lines[1].split(' ').nth(2) == Some("72"), "{zones}");
+    assert!(h.state().ui.status.contains("loaded into the sampler"), "{}", h.state().ui.status);
+    assert!(h.state_mut().take_dropped_files().is_empty(), "the sampler took the drop");
+    let _ = h.get_by_label("Load Instrument…");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn dropping_audio_without_a_path_reads_its_bytes() {
     let (mut h, keys) = harness();
     drop_on_window(&mut h, keys, Dropped { path: PathBuf::from("web drop.wav"), bytes: wav(0.25) });

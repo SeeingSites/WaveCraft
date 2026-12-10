@@ -16,6 +16,11 @@ pub const SAMPLER: &str = "sampler";
 const MARKERS: [(&str, bool); 3] = [("start", false), ("loop_start", true), ("loop_end", true)];
 
 /// Whether a file name looks like audio the sampler can load.
+/// Whether a file is an SFZ multi-sampled instrument (loaded by path: it names its recordings).
+pub fn is_sfz_name(name: impl AsRef<std::path::Path>) -> bool {
+    name.as_ref().extension().and_then(std::ffi::OsStr::to_str).is_some_and(|e| e.eq_ignore_ascii_case("sfz"))
+}
+
 pub fn is_audio_name(name: impl AsRef<std::path::Path>) -> bool {
     let ext = name.as_ref().extension().and_then(std::ffi::OsStr::to_str).map(str::to_ascii_lowercase);
     ext.is_some_and(|ext| craft_audio::DECODE_EXTENSIONS.contains(&ext.as_str()))
@@ -146,6 +151,24 @@ pub fn sample_strip(app: &mut SoundApp, ui: &mut Ui, tid: TrackId, ins: &Insert)
             match crate::dialogs::unicode(&path) {
                 Ok(path) => {
                     let _ = app.run("mix.sampler_load", json!({"track": tid.0, "path": path}));
+                }
+                Err(e) => app.ui.status = crate::localization::error_text(&e.to_string()),
+            }
+        }
+        let load_sfz = ui.add_enabled(can_pick, egui::Button::new(crate::localization::text("Load Instrument…")));
+        let load_sfz = if can_pick {
+            load_sfz.on_hover_text(crate::localization::text("A multi-sampled instrument (SFZ)"))
+        } else {
+            load_sfz.on_disabled_hover_text(crate::localization::text("Drop an SFZ file on this window"))
+        };
+        if load_sfz.clicked()
+            && let Some(pick) = &app.services.pick_open
+            && let Some(path) = pick("mix.sampler_load_sfz", &["sfz"])
+        {
+            match crate::dialogs::unicode(&path) {
+                Ok(path) => {
+                    let r = app.run("mix.sampler_load_sfz", json!({"track": tid.0, "path": path}));
+                    app.sample_loaded(tid, path, r);
                 }
                 Err(e) => app.ui.status = crate::localization::error_text(&e.to_string()),
             }
