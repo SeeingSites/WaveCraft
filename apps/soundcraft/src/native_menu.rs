@@ -3,6 +3,7 @@ use muda::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSApplication;
 use soundcraft_ui_egui::{SoundApp, menus};
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 
 struct Entry {
@@ -53,11 +54,12 @@ impl NativeMenu {
         }
         native.menu.init_for_nsapp();
         let ctx = ctx.clone();
-        MenuEvent::set_event_handler(Some(move |event| {
+        // muda 0.22 takes the handler as an `Arc<dyn Fn(MenuEvent) + Send + Sync>`.
+        MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
             if tx.send(event).is_ok() {
                 ctx.request_repaint();
             }
-        }));
+        })));
         Ok(native)
     }
 
@@ -135,6 +137,6 @@ impl NativeMenu {
 impl Drop for NativeMenu {
     fn drop(&mut self) {
         self.menu.remove_for_nsapp();
-        MenuEvent::set_event_handler(None::<fn(MenuEvent)>);
+        MenuEvent::set_event_handler(None);
     }
 }
