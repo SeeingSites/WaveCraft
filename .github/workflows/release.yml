@@ -173,7 +173,8 @@ jobs:
       - name: The CLI runs and knows the multi-sample loader
         run: |
           ls -la dist/release
-          zip=$(ls dist/release/soundcraft-cli-*-macos-universal.zip | head -1)
+          zip=$(find dist/release -maxdepth 1 -name 'soundcraft-cli-*-macos-universal.zip' | head -1)
+          test -n "$zip"
           mkdir -p "$RUNNER_TEMP/cli" && ditto -x -k "$zip" "$RUNNER_TEMP/cli"
           cli=$(find "$RUNNER_TEMP/cli" -name soundcraft-cli -type f | head -1)
           "$cli" --version
@@ -194,6 +195,11 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.version.outputs.version }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: packaging/release-notes.md
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
@@ -203,7 +209,10 @@ jobs:
         run: |
           ls -la dist
           tag="v$VERSION"
-          notes="WaveCraft $VERSION: SoundCraft with multi-sampled instruments (mix.sampler_load_sfz, and Load Instrument… in the Sampler window).
+          # The release's own notes come from packaging/release-notes.md, updated with each version.
+          notes="WaveCraft $VERSION
+
+          $(cat packaging/release-notes.md)
 
           These builds are not code-signed. macOS: right-click SoundCraft.app and choose Open the first time. Windows: SmartScreen > More info > Run anyway."
           if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then

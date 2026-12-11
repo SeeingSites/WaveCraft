@@ -544,7 +544,9 @@ SHARED = "storytold/craft-common-actions/.github/workflows/"
 # App workflows reviewed to call the shared stable release.yml. That callee must carry the
 # stable-only environment guard (dry runs and non-release refs bind no environment); the
 # nightly-signer settings scan checks the resolved callee before creating or advancing the branch.
-REVIEWED_STABLE_RELEASE_CALLERS = {"release.yml"}
+# WaveCraft's own release.yml builds and publishes unsigned packages itself, binds no environment
+# and calls no shared release workflow, so no app workflow is reviewed to call the shared one.
+REVIEWED_STABLE_RELEASE_CALLERS = set()
 
 
 def app_workflows():
@@ -780,11 +782,16 @@ class NightlySignerBranchTrustClosure(unittest.TestCase):
             "another caller of the signer": {**tree, "extra.yml": "jobs:\n  x:\n    uses: " + SHARED + "nightly-release.yml@" + "a" * 40 + "\n"},
             "a signer caller on a non-main branch or tag ref": {**tree, "nightly-sign.yml": tree["nightly-sign.yml"].replace("nightly-release.yml@main", "nightly-release.yml@v1")},
             "a new stable release caller": {**tree, "extra.yml": "jobs:\n  x:\n    uses: " + SHARED + "release.yml@main\n"},
-            "a stable caller on a branch or tag ref": {**tree, "release.yml": tree["release.yml"].replace(SHARED + "release.yml@main", SHARED + "release.yml@v1")},
+            "a stable caller on a branch or tag ref": {**tree, "release.yml": "jobs:\n  x:\n    uses: " + SHARED + "release.yml@v1\n"},
         }
         for label, workflows in bad.items():
             with self.subTest(case=label):
                 self.assertTrue(trust_closure_problems(workflows))
+
+    def test_a_shared_release_caller_on_a_branch_or_tag_ref_is_named(self):
+        tree = app_workflows()
+        problems = trust_closure_problems({**tree, "release.yml": "jobs:\n  x:\n    uses: " + SHARED + "release.yml@v1\n"})
+        self.assertIn("release.yml calls release.yml@v1; use @main or a reviewed full SHA", problems)
 
     def test_quoted_keys_in_a_flow_mapping_are_read_not_masked(self):
         entries, refused = workflow_entries('jobs:\n  x: {runs-on: ubuntu-latest, "name": build}\n')
