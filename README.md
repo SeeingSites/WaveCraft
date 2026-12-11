@@ -15,7 +15,8 @@
 
 > **WaveCraft** is a fork of [SoundCraft](https://github.com/storytold/soundcraft) that adds
 > multi-sampled instruments ([SFZ](docs/multisample.md)) for an instrument library used by
-> [suno2daw](https://github.com/SeeingSites/suno2daw).
+> [suno2daw](https://github.com/SeeingSites/suno2daw), and [Convert to MIDI](docs/convert-to-midi.md)
+> for turning melody, bass and drum recordings into MIDI tracks.
 
 <p align="center">
   <b>Recording, editing and mixing audio; an open-source, modern digital audio workstation (DAW), built in pure Rust.</b>

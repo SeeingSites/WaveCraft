@@ -180,6 +180,7 @@ const DIALOG_COMMANDS: &[&str] = &[
     "clip.auto_rename",
     "clip.rename",
     "clip.loop",
+    "clip.convert_to_midi",
 ];
 
 /// Shared menu hierarchy for egui and native desktop hosts.
@@ -268,8 +269,10 @@ pub fn tree() -> Vec<MenuNode> {
     // Not in the incumbent catalog, but the only UI path to an empty MIDI clip (#282).
     // It creates a clip rather than acting on the selected ones, so it leads the Clip menu.
     insert_path(&mut roots, "Clip > New MIDI Clip");
+    // Not in the incumbent catalog either: it also makes MIDI clips, so it follows New MIDI Clip.
+    insert_path(&mut roots, "Clip > Convert to MIDI");
     if let Some(clip) = roots.iter_mut().find(|n| n.path == "Clip") {
-        clip.children.rotate_right(1);
+        clip.children.rotate_right(2);
     }
     for (path, _) in MENU_WINDOWS {
         insert_path(&mut roots, path);
