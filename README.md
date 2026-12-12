@@ -152,12 +152,12 @@ where things are.
 
 ## Getting started
 
-Download a build from the [releases page](https://github.com/storytold/soundcraft/releases), or build
-from source with Rust 1.95 or later:
+Download a WaveCraft build from the [releases page](https://github.com/SeeingSites/WaveCraft/releases),
+or build from source with Rust 1.95 or later:
 
 ```sh
-git clone https://github.com/storytold/soundcraft
-cd soundcraft
+git clone https://github.com/SeeingSites/WaveCraft
+cd WaveCraft
 cargo run --release -p soundcraft -- --demo     # opens the demo song
 ```
 

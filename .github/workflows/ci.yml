@@ -25,3 +25,25 @@ jobs:
         pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev libxcursor-dev
         libxrandr-dev libxi-dev libfontconfig1-dev libfreetype-dev mesa-vulkan-drivers
         libgl1-mesa-dev libasound2-dev
+
+  # The gate builds on Linux only, so code behind cfg(target_os = "macos") was first compiled by a
+  # release build (how the muda 0.22 break reached release). This checks it on every PR.
+  macos-check:
+    name: macOS build check
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: storytold/craft-common-actions/actions/checkout-craft-i18n@main
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ci-macos-check
+      - name: cargo check (macOS)
+        run: cargo check --workspace --all-targets --locked --keep-going
