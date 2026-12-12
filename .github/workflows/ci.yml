@@ -37,7 +37,7 @@ jobs:
       CARGO_INCREMENTAL: 0
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: storytold/craft-common-actions/actions/checkout-craft-i18n@main
