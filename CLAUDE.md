@@ -4,6 +4,8 @@
 
 Commits and pull requests made with Claude in this repository are credited to SeeingBots.
 
+SeeingBots is credited only as a co-author. Keep the git commit author as the usual account: SeeingBots has no GitHub account, so never set it as the commit author or committer.
+
 - End every commit message with this trailer, in place of any Claude `Co-Authored-By` line:
 
   ```
