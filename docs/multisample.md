@@ -56,4 +56,5 @@ refused as a whole and the Sampler plays its single sample as before. Loading a 
 `.github/workflows/release.yml` builds WaveCraft with the repository's packaging scripts, without
 code signing. A push to `release-test/<name>` builds every platform and checks that the CLI has
 `mix.sampler_load_sfz`. A push to `release` also publishes `v<version>`, using the same file names
-as SoundCraft's releases, so tools that install SoundCraft can install WaveCraft instead.
+as SoundCraft's releases, so tools that install SoundCraft can install WaveCraft instead. If
+`v<version>` already exists, the run publishes nothing: bump the version first.

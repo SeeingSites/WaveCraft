@@ -8,7 +8,8 @@ name: Release
 #   Windows  soundcraft-<v>-windows-x64-portable.zip and the .msi (unsigned)
 # A push to `release` builds and publishes; a push to `release-test/**` builds and checks only;
 # Run workflow builds, and publishes when asked. Every platform must build before anything is
-# published.
+# published, and an existing release is never changed: if v<version> already exists, the run
+# publishes nothing and asks for a version bump.
 
 on:
   push:
@@ -215,9 +216,11 @@ jobs:
           $(cat packaging/release-notes.md)
 
           These builds are not code-signed. macOS: right-click SoundCraft.app and choose Open the first time. Windows: SmartScreen > More info > Run anyway."
-          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/* --clobber -R "$GITHUB_REPOSITORY"
-          else
-            gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "WaveCraft $VERSION" --notes "$notes" -R "$GITHUB_REPOSITORY"
+          # A published version is never changed: no upload onto an existing release or tag.
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || git ls-remote --exit-code --tags "https://github.com/$GITHUB_REPOSITORY" "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "$tag already released: bump the version to publish" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
+          gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "WaveCraft $VERSION" --notes "$notes" -R "$GITHUB_REPOSITORY"
           echo "Published $tag: https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
